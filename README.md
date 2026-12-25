@@ -98,21 +98,52 @@ In the Termix web UI:
 2. Enter the host name and address.
 3. In **SSH**, enter port `22`, username, and either a password or private key.
 4. Turn on the **Terminal** plugin section and save.
-5. Select the host to test the SSH terminal.
+5. Set **Connect from** to **Termix server** when the server container should
+   open the SSH connection.
+6. Select the host to test the SSH terminal.
 
-The SSH connection is initiated by the Termix server container. If the target
-SSH service runs on the Podman host, use the host's LAN address or
-`host.containers.internal`, not `127.0.0.1`.
+The SSH connection is initiated by the Termix server container, not by the
+browser or Android app. If the target SSH service runs on the Podman host, use
+the host's LAN address or `host.containers.internal`, never `127.0.0.1`.
+
+On Fedora with rootless Podman, allow SSH only from the Podman bridge. Find the
+bridge subnet and add a persistent firewalld rule:
+
+```sh
+podman network inspect termix-setup_default --format '{{range .subnets}}{{.subnet}}{{end}}'
+sudo firewall-cmd --zone=public \\
+  --add-rich-rule='rule family=ipv4 source address=10.89.5.0/24 service name=ssh accept' \\
+  --permanent
+sudo firewall-cmd --reload
+```
+
+Replace `10.89.5.0/24` with the subnet printed by the first command. Verify the
+container can reach SSH before testing Termix:
+
+```sh
+podman exec termix sh -lc 'timeout 3 sh -c "</dev/tcp/192.168.0.14/22"'
+```
+
+A successful command produces no output and exits with status `0`. The Termix
+server log should then show an SSH authentication result instead of
+`ECONNREFUSED`. If it reports authentication failure after that, test the same
+username and credential directly with `ssh`; check the SSH username, port,
+password, private-key contents, key passphrase, and server-side
+`PasswordAuthentication` or `PubkeyAuthentication` settings.
 
 ## Connect from Android
 
-1. Find the server host's LAN address, for example with `ip address`.
-2. In the Termix Android app (`com.karmaa.termix`), enter
-   `http://<SERVER-LAN-IP>:8080`; do not enter `localhost` or `127.0.0.1` on
-   the phone.
-3. Sign in with the Termix administrator account.
-4. Refresh the host list if the SSH Terminal action is not immediately
-   visible, then select the configured host.
+The official Termix Android app can work without a server, or it can link to
+this server. For synchronized hosts and server plugins:
+
+1. Put the phone and workstation on the same LAN or VPN.
+2. In the app, choose **Link a Termix server**.
+3. Enter `http://<SERVER-LAN-IP>:8080`; do not enter `localhost` or
+   `127.0.0.1` on the phone.
+4. Sign in with the Termix administrator account.
+5. In the host editor, set **Connect from** to **Termix server** for server-side
+   SSH, **This phone** for direct phone-side SSH, or **Automatic** to choose
+   based on reachability.
 
 If the phone cannot connect, open TCP port `8080` in the host firewall as
 appropriate for your network:
@@ -122,8 +153,11 @@ sudo firewall-cmd --add-port=8080/tcp --permanent
 sudo firewall-cmd --reload
 ```
 
-Do not expose the server directly to the public internet without
-HTTPS/reverse-proxy protection. Back up the `termix-data` volume.
+The app's local host database is encrypted on the phone. Use **Settings →
+Backup and data** for local exports. Do not expose the server directly to the
+public internet without HTTPS or a reverse proxy.
+
+Back up the `termix-data` volume.
 
 ## Stop and inspect
 
